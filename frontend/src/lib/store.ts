@@ -140,6 +140,19 @@ function nodeHeight(n: Node): number {
   return data.height ?? 60;
 }
 
+/**
+ * Which side of the mind map a node lives on, relative to its parent:
+ * +1 = the node sits to the right of its parent, -1 = to the left.
+ * Roots (and nodes whose parent cannot be resolved) default to the right.
+ */
+function nodeBranchDirection(node: Node, nodes: Node[], edges: Edge[]): 1 | -1 {
+  const parentEdge = edges.find((e) => e.target === node.id);
+  if (!parentEdge) return 1;
+  const parent = nodes.find((n) => n.id === parentEdge.source);
+  if (!parent) return 1;
+  return node.position.x >= parent.position.x ? 1 : -1;
+}
+
 export const useEditor = create<EditorState>((set, get) => ({
   nodes: [],
   edges: [],
@@ -725,15 +738,32 @@ export const useEditor = create<EditorState>((set, get) => ({
       height: 56,
     };
     const id = uid("n_");
+    // Keep growing the branch on the side it already lives on: right-branch
+    // nodes spawn children to the right, left-branch nodes to the left.
+    const dir = nodeBranchDirection(parent, nodes, edges);
     const node: Node = {
       id,
       type: "shape",
-      position: { x: parent.position.x + pw + 90, y: parent.position.y + ph / 2 - data.height / 2 },
+      position: {
+        x: dir > 0 ? parent.position.x + pw + 90 : parent.position.x - 90 - data.width,
+        y: parent.position.y + ph / 2 - data.height / 2,
+      },
       data,
       style: { width: data.width, height: data.height },
       selected: true,
     };
-    const edge: Edge = { id: uid("e_"), source: parentId, target: id, type: "custom", data: defaultEdgeData() };
+    const edge: Edge = {
+      id: uid("e_"),
+      source: parentId,
+      target: id,
+      type: "custom",
+      // Without explicit handles React Flow falls back to the node's first
+      // handle (the top one), so the connector left the parent from above
+      // instead of the side the child actually sits on.
+      sourceHandle: dir > 0 ? "r" : "l",
+      targetHandle: dir > 0 ? "l" : "r",
+      data: defaultEdgeData(),
+    };
     set({
       nodes: [...nodes.map((n) => ({ ...n, selected: false })), node],
       edges: [...edges, edge],
@@ -767,13 +797,29 @@ export const useEditor = create<EditorState>((set, get) => ({
       style: { width: data.width, height: data.height },
       selected: true,
     };
-    const edge: Edge = {
-      id: uid("e_"),
-      source: parentEdge ? parentEdge.source : nodeId,
-      target: id,
-      type: "custom",
-      data: defaultEdgeData(),
-    };
+    // Same side as the node we are branching off of, so the new connector runs
+    // horizontally into the sibling instead of dropping down from the top.
+    const dir = nodeBranchDirection(node, nodes, edges);
+    const edge: Edge = parentEdge
+      ? {
+          id: uid("e_"),
+          source: parentEdge.source,
+          target: id,
+          type: "custom",
+          sourceHandle: dir > 0 ? "r" : "l",
+          targetHandle: dir > 0 ? "l" : "r",
+          data: defaultEdgeData(),
+        }
+      : {
+          // No parent edge: the node is a root, the sibling hangs below it.
+          id: uid("e_"),
+          source: nodeId,
+          target: id,
+          type: "custom",
+          sourceHandle: "b",
+          targetHandle: "t",
+          data: defaultEdgeData(),
+        };
     set({
       nodes: [...nodes.map((n) => ({ ...n, selected: false })), newNode],
       edges: [...edges, edge],

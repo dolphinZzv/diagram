@@ -289,6 +289,56 @@ describe("insertFragment", () => {
   });
 });
 
+describe("mind map child / sibling", () => {
+  it("spawns a child to the right and connects it from the right handle", () => {
+    useEditor.setState({ nodes: [mkNode("root", 0, 0)], edges: [] });
+    useEditor.getState().addChildNode("root");
+    const { nodes, edges } = useEditor.getState();
+    const child = nodes.find((n) => n.id !== "root")!;
+    expect(child.position.x).toBeGreaterThan(0);
+    expect(edges).toHaveLength(1);
+    expect(edges[0].sourceHandle).toBe("r");
+    expect(edges[0].targetHandle).toBe("l");
+  });
+
+  it("keeps left-branch children on the left", () => {
+    // root -> a -> b, with a to the left of root.
+    useEditor.setState({
+      nodes: [mkNode("root", 0, 0), mkNode("a", -300, 0)],
+      edges: [mkEdge("e1", "root", "a")],
+    });
+    useEditor.getState().addChildNode("a");
+    const { nodes, edges } = useEditor.getState();
+    const child = nodes.find((n) => n.id !== "root" && n.id !== "a")!;
+    expect(child.position.x).toBeLessThan(-300);
+    const edge = edges.find((e) => e.target === child.id)!;
+    expect(edge.sourceHandle).toBe("l");
+    expect(edge.targetHandle).toBe("r");
+  });
+
+  it("connects a sibling from the side, not from the top", () => {
+    useEditor.setState({
+      nodes: [mkNode("root", 0, 0), mkNode("a", 300, 0)],
+      edges: [mkEdge("e1", "root", "a")],
+    });
+    useEditor.getState().addSiblingNode("a");
+    const { edges } = useEditor.getState();
+    const edge = edges.find((e) => e.target !== "a")!;
+    expect(edge.source).toBe("root");
+    expect(edge.sourceHandle).toBe("r");
+    expect(edge.targetHandle).toBe("l");
+  });
+
+  it("hangs a root sibling below with bottom/top handles", () => {
+    useEditor.setState({ nodes: [mkNode("root", 0, 0)], edges: [] });
+    useEditor.getState().addSiblingNode("root");
+    const edge = useEditor.getState().edges[0];
+    expect(edge.source).toBe("root");
+    expect(edge.sourceHandle).toBe("b");
+    expect(edge.targetHandle).toBe("t");
+  });
+});
+
 describe("history coalescing", () => {
   // Start from a clean, un-coalesced history state regardless of test order.
   function fresh(key: string) {
